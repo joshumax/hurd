@@ -276,7 +276,7 @@ dump_core (task_t task, file_t file, off_t corelimit,
 #define DEFINE_NOTE(typename) struct { struct note_header hdr; typename data; }
 #define WRITE_NOTE(type, var) ({ 					      \
   (var).hdr = NOTE_HEADER ((type), sizeof (var).data);			      \
-  write_note (&(var).hdr);						      \
+  write_note (&(var).hdr, &(var).data);					      \
 })
   struct note_header
   {
@@ -285,25 +285,36 @@ dump_core (task_t task, file_t file, off_t corelimit,
   } __attribute__ ((packed));
 #define NOTE_HEADER(type, size) \
   ((struct note_header) { { sizeof "CORE", (size), (type) }, "CORE" })
-  inline error_t write_note (struct note_header *hdr)
+  /* Write SIZE bytes from DATA at OFFSET, within CORELIMIT, and advance
+     OFFSET.  */
+  inline error_t write_bytes (const void *data, size_t size)
     {
-      error_t err = 0;
-      char *data = (char *) hdr;
-      size_t size = sizeof *hdr + hdr->note.n_descsz;
+      const char *p = data;
       if (corelimit >= 0 && offset + size > corelimit)
-	size = corelimit - offset;
+	size = corelimit > offset ? corelimit - offset : 0;
       while (size > 0)
 	{
-	  err = io_write (file, data, size, offset, &wrote);
+	  error_t err = io_write (file, p, size, offset, &wrote);
 	  if (err)
 	    return err;
 	  if (wrote > size)
 	    return EGRATUITOUS;
-	  data += wrote;
+	  if (wrote == 0)
+	    return EIO;
+	  p += wrote;
+	  offset += wrote;
 	  size -= wrote;
 	}
-      offset = (offset + wrote + 3) &~ 3; /* Pad it to word alignment.  */
       return 0;
+    }
+  /* DEFINE_NOTE can have padding between the header and the data (4 bytes
+     on x86_64), which must not go into the file.  */
+  inline error_t write_note (struct note_header *hdr, const void *desc)
+    {
+      error_t err = write_bytes (hdr, sizeof *hdr)
+		    ?: write_bytes (desc, hdr->note.n_descsz);
+      offset = (offset + 3) &~ 3; /* Pad it to word alignment.  */
+      return err;
     }
 
   struct vm_region_list
