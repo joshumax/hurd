@@ -265,6 +265,26 @@ extern void *ports_lookup_payload (struct port_bucket *bucket,
    structure.  */
 extern mach_port_t ports_payload_get_name (uintptr_t payload);
 
+/* Allocate another reference to PORT. */
+void ports_port_ref (void *port);
+
+/* Allocate a weak reference to PORT. */
+void ports_port_ref_weak (void *port);
+
+/* Drop a reference to PORT. */
+void ports_port_deref (void *port);
+
+/* Drop a weak reference to PORT. */
+void ports_port_deref_weak (void *port);
+
+/* MiG input translators that acquire a port reference without restricting
+   the lookup to a particular bucket or class.  */
+extern struct port_info *ports_begin_using_port_info_port (mach_port_t port);
+extern struct port_info *ports_begin_using_port_info_payload (uintptr_t payload);
+
+/* MiG destructor that drops the input translator's reference, if any.  */
+extern void ports_end_using_port_info (struct port_info *port);
+
 #if (defined(__USE_EXTERN_INLINES) || defined(PORTS_DEFINE_EI)) && !defined(__cplusplus)
 
 PORTS_EI void *
@@ -300,19 +320,26 @@ ports_payload_get_name (uintptr_t payload)
   return MACH_PORT_NULL;
 }
 
+PORTS_EI struct port_info *
+ports_begin_using_port_info_port (mach_port_t port)
+{
+  return ports_lookup_port (0, port, 0);
+}
+
+PORTS_EI struct port_info *
+ports_begin_using_port_info_payload (uintptr_t payload)
+{
+  return ports_lookup_payload (0, payload, 0);
+}
+
+PORTS_EI void
+ports_end_using_port_info (struct port_info *port)
+{
+  if (port)
+    ports_port_deref (port);
+}
+
 #endif /* Use extern inlines.  */
-
-/* Allocate another reference to PORT. */
-void ports_port_ref (void *port);
-
-/* Allocate a weak reference to PORT. */
-void ports_port_ref_weak (void *port);
-
-/* Drop a reference to PORT. */
-void ports_port_deref (void *port);
-
-/* Drop a weak reference to PORT. */
-void ports_port_deref_weak (void *port);
 
 /* Use this port right to request notifications about PORT. */
 #define ports_port_notify_right(port) \
