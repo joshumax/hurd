@@ -696,6 +696,16 @@ int inet_accept(struct socket *sock, struct socket *newsock, int flags)
 	sk2->socket = newsock;
 	newsk->socket = NULL;
 
+	/*
+	 *	The connection may have been reset while it was waiting
+	 *	in the accept queue.  Report that as ECONNABORTED, as BSD
+	 *	does, for non-blocking listeners too: otherwise the caller
+	 *	gets a closed socket and fails later with ENOTCONN.
+	 */
+	err = -ECONNABORTED;
+	if (sk2->state == TCP_CLOSE)
+		goto do_bad_connection;
+
 	if (flags & O_NONBLOCK)
 		goto do_half_success;
 
@@ -703,9 +713,6 @@ int inet_accept(struct socket *sock, struct socket *newsock, int flags)
 		goto do_full_success;
 	if(sk2->err > 0)
 		goto do_connect_err;
-	err = -ECONNABORTED;
-	if (sk2->state == TCP_CLOSE)
-		goto do_bad_connection;
 do_full_success:
 	destroy_sock(newsk);
 	newsock->state = SS_CONNECTED;
